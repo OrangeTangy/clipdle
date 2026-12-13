@@ -18,35 +18,72 @@ on:'M3 9h4l5-5v16l-5-5H3zM16 8q4 4 0 8M19 5q7 7 0 14',
 off:'M3 9h4l5-5v16l-5-5H3zM16 9l6 6m0-6-6 6'}
 const icon=i=>'<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="'+paths[i]+'"/></svg>'
 document.querySelectorAll('[data-i]').forEach(el=>el.insertAdjacentHTML('afterbegin',icon(el.dataset.i)))
-function norm(s){return s.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()}
-function near(a,b){
-if(a===b)return true
-let limit=b.length>=8?2:b.length>=4?1:0
-if(a.length===b.length&&limit&&a.length>=4){for(let j=0;j<a.length-1;j++)if(a.slice(0,j)+a[j+1]+a[j]+a.slice(j+2)===b)return true}
-if(!limit||Math.abs(a.length-b.length)>limit)return false
-let p=Array.from({length:b.length+1},(_,i)=>i)
-for(let i=0;i<a.length;i++){
-let r=[i+1]
-for(let j=0;j<b.length;j++)r.push(Math.min(p[j+1]+1,r[j]+1,p[j]+(a[i]!=b[j])))
-p=r}
-return p[b.length]<=limit
+function norm(s){
+ return s.normalize('NFKD').toLowerCase().replace(/[\u0300-\u036f'’]/g,'')
+  .replace(/&/g,' and ').replace(/[^a-z0-9]+/g,' ').trim()
 }
-function score(q,v){
-let words=q.split(' '),flat=words.join('')
-let best=0
-for(let alias of [...v.aliases,norm(v.title)]){
-alias=canonical(alias);let parts=alias.split(' ')
-if(flat===parts.join(''))best=Math.max(best,200+parts.length);else if(near(flat,parts.join('')))best=Math.max(best,100+parts.length)
-let left=words.slice()
-if(parts.every(p=>{let i=left.findIndex(w=>near(w,p));if(i<0)return false;left.splice(i,1);return true}))best=Math.max(best,parts.length*10+alias.length/100)
-}return best
+function canonical(s){
+ return norm(s).replace(/\b(kitties|feline|kitty|kitten|cats)\b/g,'cat')
+  .replace(/\b(pianist|pianos)\b/g,'piano').replace(/\b(playing|played|plays)\b/g,'play')
+  .replace(/\b(kid|child|boy|children)\b/g,'kid').replace(/\b(guy|dude|man)\b/g,'man')
+  .replace(/\b(puppy|doggy|dogs)\b/g,'dog').replace(/\b(chases|chased|chasing)\b/g,'chase')
+  .replace(/\b(dancing|danced|dances)\b/g,'dance').replace(/\b(talking|talks)\b/g,'talk')
+  .replace(/\b(nine nine|9 9)\b/g,'99').replace(/\bmr beast\b/g,'mrbeast')
+  .replace(/\b(the|a|an|and|of|in|with|on|to|from|at|for|is)\b/g,' ').replace(/\s+/g,' ').trim()
 }
-function canonical(str){return norm(str).replace(/\b(kitties|feline|kitty|kitten)\b/g,'cat').replace(/\b(pianist|pianos)\b/g,'piano').replace(/\b(playing|played)\b/g,'plays')
+// Adjacent swaps count as one edit. Short names have a tighter budget.
+function closeEnough(a,b,whole=false){
+ if(a===b)return true
+ const n=b.length, limit=n<4?0:n<6?1:n<10?2:Math.min(whole?5:3,Math.floor(n*.25))
+ if(!limit||a.length<3||Math.abs(a.length-n)>limit)return false
+ let prev, row=Array.from({length:n+1},(_,i)=>i)
+ for(let i=1;i<=a.length;i++){
+  const next=[i]
+  for(let j=1;j<=n;j++){
+   let cost=Math.min(row[j]+1,next[j-1]+1,row[j-1]+(a[i-1]!==b[j-1]))
+   if(i>1&&j>1&&a[i-1]===b[j-2]&&a[i-2]===b[j-1])cost=Math.min(cost,prev[j-2]+1)
+   next.push(cost)
+  }
+  prev=row;row=next
+ }
+ return row[n]<=limit
 }
+const keys=videos.map(v=>[...new Set([v.name,v.title,...v.aliases].filter(Boolean).map(canonical).filter(Boolean))])
+const compact=s=>s.replace(/ /g,'')
+const exact=new Map()
+keys.forEach((aliases,i)=>aliases.forEach(alias=>{
+ const key=compact(alias)
+ if(!exact.has(key))exact.set(key,new Set())
+ exact.get(key).add(i)
+}))
 function matches(str,id){
-let q=canonical(str)
-let scores=videos.map(v=>score(q,v))
-return scores[id]>0&&scores[id]===Math.max(...scores)&&scores.indexOf(scores[id])===scores.lastIndexOf(scores[id])
+ const q=canonical(str)
+ if(!q||/^(movie|film|video|series|tv|show|tv show|clip|scene|no idea|i dont know|idk)$/.test(q))return false
+ const flat=compact(q)
+ if(exact.has(flat))return exact.get(flat).has(id)
+ const sequel=q.match(/^(.+) (?:[2-9]|ii|iii|iv|two|three|four)$/)
+ if(sequel&&videos[id].category==='movies'&&canonical(videos[id].name)===sequel[1])return false
+ const words=q.split(' ')
+ const clean=q.replace(/^(?:i think |maybe |its |it s |it might be |movie |show |probably |my guess |that )+/,'').replace(/ (?:movie|film|tv show|show|series|scene|clip|video|i think|maybe|(?:19|20)\d\d)$/,'')
+ return keys[id].some(alias=>{
+  const key=compact(alias)
+  if(clean===alias)return true
+  if(key.length<4)return false
+  if(closeEnough(compact(clean),key,true))return true
+  const parts=alias.split(' ')
+  if(parts.length===1){
+   // Avoid accepting common filler words as short titles.
+   if(words.includes(alias))return key.length>=5||words.length<=3
+   return key.length>=6&&words.some(w=>closeEnough(w,key))
+  }
+  let remaining=words.slice(),hits=0,letters=0
+  for(const word of parts){
+   let i=remaining.indexOf(word)
+   if(i<0)i=remaining.findIndex(w=>closeEnough(w,word))
+   if(i>=0){remaining.splice(i,1);hits++;letters+=word.length}
+  }
+  return hits===parts.length||(hits>=2&&hits>=parts.length-1&&letters>=key.length*.65)
+ })
 }
 const categories={all:'All clips',movies:'Movies',tv:'TV shows',youtube:'YouTube videos',shorts:'YouTube Shorts',reels:'Instagram Reels'}
 const params=new URLSearchParams(location.search)
@@ -69,7 +106,7 @@ function sound(){ $('sound').innerHTML=icon(state.sound?'on':'off');$('sound').a
 sound();$('sound').onclick=()=>{state.sound=!state.sound;sound();save();beep(660)}
 function modal(title,html){$('body').innerHTML='<h2>'+title+'</h2>'+html;document.querySelector('dialog').showModal()}
 $('close').onclick=()=>document.querySelector('dialog').close()
-$('help').onclick=()=>modal('How to play','<p>Choose a category and guess the clip in three tries. Enter its title or describe what you remember, like “dog chasing deer”. For TV and movies, name the scene too.</p><p>A miss or skip costs one heart and reveals the next still. Reels zoom out from a single cover image. A hint is free. The matcher checks common descriptions and typos, so try different wording if needed.</p><p>Daily changes at local midnight. Endless gives you shuffled rounds whenever you like.</p>')
+$('help').onclick=()=>modal('How to play','<p>Choose a category and guess the clip in three tries. Enter its title or describe what you remember, like “dog chasing deer”. For movies and TV, just the title counts. You can leave out the scene or episode.</p><p>A miss or skip costs one heart and reveals the next still. Movies and TV start with a close-up and get wider each turn. Reels zoom out from a single cover image. A hint is free. The matcher checks common descriptions and typos, so try different wording if needed.</p><p>Daily changes at local midnight. Endless gives you shuffled rounds whenever you like.</p>')
 $('stats').onclick=()=>modal('Your stats','<p>Rounds played · '+state.played+'<br>Wins · '+state.wins+'<br>Win rate · '+(state.played?Math.round(state.wins/state.played*100):0)+'%<br>Daily streak · '+state.streak+'<br>Best daily streak · '+state.best+'</p><p>'+categories[category]+' · Saved in this browser.</p>')
 function day(){let d=new Date();return Math.floor((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(2026,11,12))/86400000)}
 let mode='daily',r,v
@@ -89,6 +126,10 @@ url.searchParams.set('mode',mode)
 history.replaceState(null,'',url)
 let n=day(),list=pool(category),id=list[((n%list.length)+list.length)%list.length]
 if(state.daily?.day!==n){state.daily={day:n,id,tries:[]};if(state.last<n-1)state.streak=0}
+if(state.catalogSize!==list.length){
+ state.bag=[]
+ state.catalogSize=list.length
+}
 if(m==='endless'&&(next||!state.endless)){
 if(!state.bag.length){
 state.bag=list.slice()
@@ -101,9 +142,26 @@ if(state.bag.at(-1)===state.endless?.id&&state.bag.length>1)state.bag.unshift(st
 if(state.bag.at(-1)===id&&state.bag.length>2&&state.bag.at(-2)!==state.endless?.id)state.bag.unshift(state.bag.pop())
 state.endless={id:state.bag.pop(),tries:[]}
 }
-r=state[m];v=videos[r.id];$('answer').value='';$('message').textContent=''
+r=state[m];v=videos[r.id]
+// Credit previously rejected title guesses in saved rounds once.
+if(v.name&&!r.titleChecked){
+ const hit=r.tries.findIndex(t=>t&&matches(t,r.id))
+ if(hit>=0){
+  if(!r.done)state.played++
+  if(!r.win){
+   state.wins++
+   if(m==='daily'){
+    state.streak=r.done?1:state.streak+1
+    state.last=r.day;state.best=Math.max(state.best,state.streak)
+   }
+  }
+  r.tries.length=hit+1;r.done=true;r.win=true
+ }
+ r.titleChecked=true
+}
+$('answer').value='';$('message').textContent=''
 for(let a of ['daily','endless'])$(a).setAttribute('aria-pressed',m===a)
-save();render()
+size();save();render()
 }
 $('daily').onclick=()=>start('daily');$('endless').onclick=()=>start('endless')
 function render(){
@@ -112,7 +170,10 @@ const reel=v.category==='reels',short=v.category==='shorts'
 const src=reel?r.id+'.webp':r.id+'-'+i+'.jpg'
 $('still').src=src
 $('still').style.objectFit=reel?'contain':'cover'
-$('still').style.transform='scale('+(reel?(r.done?1:[2.4,1.6,1][i]):short?1.14:1)+')'
+const detail=v.name&&!r.done
+const zoom=detail?[v.zoom||(v.category==='movies'?2.6:1.9),1.34,1][i]:1
+$('still').style.transformOrigin=(detail&&i===0?v.focus:50)+'% 50%'
+$('still').style.transform='scale('+(reel?(r.done?1:[2.4,1.6,1][i]):short?1.14:zoom)+')'
 $('still').parentNode.style.backgroundImage=reel?'linear-gradient(#110f27dd,#110f27dd),url('+src+')':'none'
 $('label').textContent=(reel?'ZOOM ':'FRAME ')+(i+1)+'/3'
 const source=reel?'https://www.instagram.com/reel/'+v.id+'/':short?'https://www.youtube.com/shorts/'+v.id:'https://www.youtube.com/watch?v='+v.id
@@ -144,6 +205,6 @@ save();render()
 }
 $('skip').onclick=()=>guess('')
 document.querySelector('form').onsubmit=e=>{e.preventDefault();let t=$('answer').value.trim();if(norm(t))guess(t)}
-function size(){$('answer').placeholder=innerWidth<540?'Title or description…':'Type a title or describe the video…'}
+function size(){$('answer').placeholder=category==='movies'||category==='tv'?(innerWidth<540?'Title or description…':'Just the title or a description…'):innerWidth<540?'Title or description…':'Type a title or describe the video…'}
 size();addEventListener('resize',size);start(params.get('mode')==='endless'?'endless':'daily')
 setInterval(()=>{if(mode==='daily'&&day()!==r.day)start(mode)},15000)
