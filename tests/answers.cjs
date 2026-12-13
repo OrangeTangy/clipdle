@@ -14,7 +14,7 @@ videos.forEach((v,i)=>{
   assert(!matches('no idea',i))
   assert(!matches('the movie',i))
  }
- for(const file of v.category==='reels'?[i+'.webp']:[0,1,2].map(j=>i+'-'+j+'.jpg'))assert(fs.existsSync(file),file)
+ for(const file of v.clock?Object.values(v.presets):v.cover?[v.cover]:v.category==='reels'?[i+'.webp']:[0,1,2].map(j=>i+'-'+j+'.jpg'))assert(fs.existsSync(file),file)
 })
 for(const [id,inputs] of [
  [1,['Breaking Bad','breakin bad','brekaing baad','breakingbad','i think its breaking bad','Walter White','braking bad']],

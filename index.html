@@ -1,15 +1,16 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Clipdle • Guess the video</title>
 <meta name="description" content="Three frames, three guesses. Name the clip or describe what you remember.">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=5">
 <body>
 <canvas id="sky" aria-hidden="true"></canvas>
 <header><div class="logo"><svg width="47" height="44" viewBox="0 0 23 22" fill="#b9a2ff"><path d="M5 0h2v2h2v2h5V2h2V0h2v2h-2v2h5v2h2v13h-3v2h-4v-2H7v2H3v-2H0V6h2V4h5V2H5z"/><path fill="#171429" d="M2 7h14v10H2zm16 1h3v2h-3zm0 4h3v2h-3z"/><path fill="#ffda67" d="M7 8v8l6-4z"/></svg>Clipdle</div>
 <div class="actions"><button id="sound" aria-label="Sound"></button><button id="stats" aria-label="Statistics" data-i="stats"></button><button id="help" aria-label="How to play" data-i="help"></button></div></header>
 <main>
 <div class="toolbar"><nav><button id="daily" data-i="calendar">Daily</button><button id="endless" data-i="infinity">Endless</button></nav><button id="category" aria-haspopup="dialog"></button></div>
+<div id="clockbar" hidden><button id="clockToggle"></button><button id="clockChange">Change time</button></div>
 <section class="tv">
-<div class="screen"><img id="still" alt="Mystery video frame"><span id="label"></span></div>
+<div class="screen"><img id="still" alt="Mystery video frame"><div id="loading" role="status" hidden></div><span id="label"></span></div>
 <div class="panel" aria-hidden="true"><b></b><b></b><div class="grill"></div><i></i></div>
 </section>
 <div id="play">
@@ -22,4 +23,4 @@
 <section id="result" hidden aria-live="polite"></section>
 </main>
 <dialog><button id="close" aria-label="Close" data-i="close"></button><div id="body"></div></dialog>
-<script src="sky.js"></script><script src="videos.js"></script><script src="app.js"></script></body></html>
+<script src="sky.js"></script><script src="videos.js?v=5"></script><script src="app.js?v=5"></script></body></html>

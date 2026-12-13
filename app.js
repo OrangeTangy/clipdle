@@ -1,5 +1,8 @@
 const $=id=>document.getElementById(id)
 const paths={
+twitch:'M3 2h19v13l-5 5h-4l-3 3v-3H5V6L3 2zM11 7v6m6-6v6',
+anime:'M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z',
+clock:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M12 6v6l4 2',
 chevron:'M6 9l6 6 6-6',
 all:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
 movies:'M3 10h18v11H3zM3 10L2 6l18-4 1 4zM6 5l3 3m3-4 3 3',
@@ -85,17 +88,22 @@ function matches(str,id){
   return hits===parts.length||(hits>=2&&hits>=parts.length-1&&letters>=key.length*.65)
  })
 }
-const categories={all:'All clips',movies:'Movies',tv:'TV shows',youtube:'YouTube videos',shorts:'YouTube Shorts',reels:'Instagram Reels'}
+const categories={twitch:'Twitch Clips',reels:'Instagram Reels',movies:'Movies',anime:'Anime',tv:'TV shows',youtube:'YouTube videos',shorts:'YouTube Shorts',all:'All clips'}
+let timed=false,media=null,waiting=false
+const radio=()=>document.querySelector('dialog')
+const isFilm=()=>category==='movies'||category==='anime'
+const stamp=n=>[Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(x=>String(x).padStart(2,'0')).join(':')
+const timePool=(key,sec=0)=>videos.flatMap((v,i)=>v.clock&&v.category===key&&v.seconds>sec?[i]:[])
 const params=new URLSearchParams(location.search)
-let category='all',state
+let category='twitch',state
 function selectCategory(key){
-category=Object.hasOwn(categories,key)?key:'all'
+category=Object.hasOwn(categories,key)?key:'twitch'
 state={sound:true,played:0,wins:0,streak:0,best:0,bag:[]}
 try{Object.assign(state,JSON.parse(localStorage.getItem('clipdle2-'+category)));state.sound=localStorage.clipSound!=='off'}catch{}
-$('category').innerHTML=icon(category)+'<span>'+categories[category]+'</span>'+icon('chevron')
+$('category').innerHTML=icon(category)+'<span>'+categories[category]+'</span><small>'+pool(category).length+'</small>'+icon('chevron')
 $('category').setAttribute('aria-label','Choose category, '+categories[category])
 }
-selectCategory(params.get('category'))
+selectCategory(params.get('mode')==='daily'?'twitch':params.get('category'))
 function save(){try{localStorage.setItem('clipdle2-'+category,JSON.stringify(state));localStorage.clipSound=state.sound?'on':'off'}catch{}}
 let ctx
 function beep(freq){
@@ -106,24 +114,33 @@ function sound(){ $('sound').innerHTML=icon(state.sound?'on':'off');$('sound').a
 sound();$('sound').onclick=()=>{state.sound=!state.sound;sound();save();beep(660)}
 function modal(title,html){$('body').innerHTML='<h2>'+title+'</h2>'+html;document.querySelector('dialog').showModal()}
 $('close').onclick=()=>document.querySelector('dialog').close()
-$('help').onclick=()=>modal('How to play','<p>Choose a category and guess the clip in three tries. Enter its title or describe what you remember, like “dog chasing deer”. For movies and TV, just the title counts. You can leave out the scene or episode.</p><p>A miss or skip costs one heart and reveals the next still. Movies and TV start with a close-up and get wider each turn. Reels zoom out from a single cover image. A hint is free. The matcher checks common descriptions and typos, so try different wording if needed.</p><p>Daily changes at local midnight. Endless gives you shuffled rounds whenever you like.</p>')
+$('help').onclick=()=>modal('How to play','<p>Daily features one Twitch clip. Guess the streamer or describe the moment. Pick a category for Endless. Reels accept the creator’s name too. Enter its title or describe what you remember, like “dog chasing deer”. For movies and TV, just the title counts. You can leave out the scene or episode.</p><p>A miss or skip costs one heart and reveals the next still. Movies and TV start with a close-up and get wider each turn. Twitch and Reels zoom out. In Movies and Anime, choose a timestamp to guess a classic from its full runtime. Each miss widens the view. A hint is free. The matcher checks common descriptions and typos, so try different wording if needed.</p><p>Daily changes at local midnight. Endless gives you shuffled rounds whenever you like.</p>')
 $('stats').onclick=()=>modal('Your stats','<p>Rounds played · '+state.played+'<br>Wins · '+state.wins+'<br>Win rate · '+(state.played?Math.round(state.wins/state.played*100):0)+'%<br>Daily streak · '+state.streak+'<br>Best daily streak · '+state.best+'</p><p>'+categories[category]+' · Saved in this browser.</p>')
 function day(){let d=new Date();return Math.floor((Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(2026,11,12))/86400000)}
 let mode='daily',r,v
-function pool(key){return videos.map((v,i)=>key==='all'||v.category===key?i:-1).filter(i=>i>=0)}
+function pool(key){return videos.flatMap((v,i)=>!v.clock&&(key==='all'||v.category===key)?[i]:[])}
 $('category').onclick=()=>{
  modal('Choose category','<div class="choices">'+Object.entries(categories).map(([k,name])=>'<button data-key="'+k+'" aria-pressed="'+(k===category)+'">'+icon(k)+name+'<small>'+pool(k).length+'</small></button>').join('')+'</div>')
  document.querySelectorAll('[data-key]').forEach(btn=>btn.onclick=()=>{
  document.querySelector('dialog').close()
- selectCategory(btn.dataset.key);sound();start(mode)
+ selectCategory(btn.dataset.key);sound();start('endless')
  })
 }
 function start(m,next=false){
+if(m==='daily'&&category!=='twitch')selectCategory('twitch')
+timed=m==='time'&&isFilm()
+if(m==='time'&&!timed)m='endless'
 mode=m
 const url=new URL(location.href)
 url.searchParams.set('category',category)
 url.searchParams.set('mode',mode)
+if(timed)url.searchParams.set('at',state.time.at)
+else url.searchParams.delete('at')
 history.replaceState(null,'',url)
+$('clockbar').hidden=!isFilm()
+$('clockChange').hidden=!timed
+$('clockToggle').innerHTML=icon(timed?'infinity':'clock')+(timed?'Regular frames':'Choose timestamp')
+$('category').querySelector('small').textContent=timed?timePool(category).length:pool(category).length
 let n=day(),list=pool(category),id=list[((n%list.length)+list.length)%list.length]
 if(state.daily?.day!==n){state.daily={day:n,id,tries:[]};if(state.last<n-1)state.streak=0}
 if(state.catalogSize!==list.length){
@@ -163,37 +180,133 @@ $('answer').value='';$('message').textContent=''
 for(let a of ['daily','endless'])$(a).setAttribute('aria-pressed',m===a)
 size();save();render()
 }
+function playAt(sec,resume=false){
+ let ids=timePool(category,sec)
+ if(!ids.length)return
+ if(!(resume&&state.time?.at===sec&&ids.includes(state.time.id))){
+  const local=ids.filter(id=>videos[id].presets[sec])
+  if(local.length)ids=local
+  if(ids.length>1)ids=ids.filter(id=>id!==state.time?.id)
+  state.time={at:sec,id:ids[Math.floor(Math.random()*ids.length)],tries:[]}
+ }
+ start('time')
+}
+function pickTime(){
+ const movies=category==='movies'
+ const presets=movies?[300,900,1800]:[60,120,300]
+ const max=Math.max(...timePool(category).map(id=>videos[id].seconds))-1
+ modal('Pick a time','<p>Guess a classic '+(movies?'movie':'anime')+' from a frame at your chosen time. Choose up to '+stamp(max)+' from the start.</p><div class="presets">'+presets.map(n=>'<button data-sec="'+n+'">'+stamp(n)+'</button>').join('')+'</div><form id="picker"><div class="timefields">'+['Hours','Minutes','Seconds'].map((s,j)=>'<label>'+s+'<input aria-label="'+s+'" type="number" min="0" max="'+(j?59:Math.floor(max/3600))+'" required inputmode="numeric"></label>').join('')+'</div><div id="available" role="status"></div><button class="gold" id="goTime">Play at this time</button></form>')
+ const form=$('picker'),fields=Array.from(form.querySelectorAll('input'))
+ const value=()=>fields.reduce((n,f)=>n*60+Number(f.value),0)
+ function update(){
+  const sec=value(), pool=timePool(category,sec), local=pool.filter(id=>videos[id].presets[sec])
+  const count=form.checkValidity()?(local.length||pool.length):0
+  $('available').textContent=count?count+' eligible title'+(count===1?'':'s')+(local.length?' · Saved frames':' · Loads from Wikimedia'):'Choose an earlier or valid time.'
+  $('goTime').disabled=!count
+  document.querySelectorAll('[data-sec]').forEach(b=>b.setAttribute('aria-pressed',Number(b.dataset.sec)===sec))
+ }
+ function fill(n){
+  stamp(n).split(':').forEach((x,i)=>fields[i].value=x)
+  update()
+ }
+ document.querySelectorAll('[data-sec]').forEach(b=>b.onclick=()=>fill(Number(b.dataset.sec)))
+ form.oninput=update
+ form.onsubmit=e=>{e.preventDefault();if(!$('goTime').disabled){radio().close();playAt(value())}}
+ fill(timed?r.at:presets[1])
+}
+$('clockToggle').onclick=()=>timed?start('endless'):pickTime()
+$('clockChange').onclick=pickTime
+let loadTimer
+function showMedia(src){
+ const img=$('still'),notice=$('loading')
+ if(!src&&media&&media.dataset.key===r.id+'-'+r.at)return
+ clearTimeout(loadTimer)
+ if(media){
+  media.onerror=null;media.onseeked=null;media.onloadedmetadata=null
+  media.removeAttribute('src');media.load();media.remove();media=null
+ }
+ function lock(yes){
+  waiting=yes
+  $('answer').disabled=$('skip').disabled=$('hint').disabled=document.querySelector('#play form button').disabled=yes
+ }
+ lock(false);notice.hidden=true;img.hidden=!src
+ if(src){img.src=src;return}
+ lock(true);notice.hidden=false;notice.textContent='Finding the frame at '+stamp(r.at)+'…'
+ const player=document.createElement('video')
+ media=player;player.dataset.key=r.id+'-'+r.at
+ player.playsInline=true;player.muted=true;player.preload='auto';player.hidden=true
+ player.setAttribute('aria-label','Mystery frame at '+stamp(r.at))
+ img.after(player)
+ function error(){
+  if(media!==player)return
+  clearTimeout(loadTimer);player.onerror=null;player.onseeked=null;player.onloadedmetadata=null
+  player.removeAttribute('src');player.load()
+  notice.innerHTML='Couldn’t load that frame.<button id="retryTime">Retry</button><button id="savedTime">Use a saved time</button>'
+  $('retryTime').onclick=()=>{player.dataset.key='';render()}
+  $('savedTime').onclick=()=>playAt(category==='movies'?900:120)
+ }
+ player.onloadedmetadata=()=>{if(player===media)player.currentTime=r.at}
+ player.onseeked=()=>{
+  if(media!==player||Math.abs(player.currentTime-r.at)>.2)return
+  clearTimeout(loadTimer);player.hidden=false;notice.hidden=true;lock(false);if(r.hint)render()
+ }
+ player.onerror=error
+ loadTimer=setTimeout(error,18000)
+ player.src=v.video
+}
+
 $('daily').onclick=()=>start('daily');$('endless').onclick=()=>start('endless')
 function render(){
 let i=Math.min(2,r.tries.length-(r.win?1:0))
 const reel=v.category==='reels',short=v.category==='shorts'
-const src=reel?r.id+'.webp':r.id+'-'+i+'.jpg'
-$('still').src=src
-$('still').style.objectFit=reel?'contain':'cover'
+const twitch=v.category==='twitch', single=reel||twitch||timed
+const src=timed?v.presets[r.at]:v.cover||(reel?r.id+'.webp':r.id+'-'+i+'.jpg')
+showMedia(src)
+const scale=single?(r.done?1:(reel?[2.4,1.6,1]:twitch?[1.85,1.33,1]:[1.6,1.24,1])[i]):null
+if(media)media.style.transform='scale('+scale+')'
+$('still').style.objectFit=reel||timed?'contain':'cover'
 const detail=v.name&&!r.done
 const zoom=detail?[v.zoom||(v.category==='movies'?2.6:1.9),1.34,1][i]:1
 $('still').style.transformOrigin=(detail&&i===0?v.focus:50)+'% 50%'
-$('still').style.transform='scale('+(reel?(r.done?1:[2.4,1.6,1][i]):short?1.14:zoom)+')'
+$('still').style.transform='scale('+(single?scale:short?1.14:zoom)+')'
 $('still').parentNode.style.backgroundImage=reel?'linear-gradient(#110f27dd,#110f27dd),url('+src+')':'none'
-$('label').textContent=(reel?'ZOOM ':'FRAME ')+(i+1)+'/3'
-const source=reel?'https://www.instagram.com/reel/'+v.id+'/':short?'https://www.youtube.com/shorts/'+v.id:'https://www.youtube.com/watch?v='+v.id
+$('label').textContent=timed?stamp(r.at):(single?'ZOOM ':'FRAME ')+(i+1)+'/3'
+const source=v.clock?v.video+'#t='+r.at:v.link?v.link:reel?'https://www.instagram.com/reel/'+v.id+'/':short?'https://www.youtube.com/shorts/'+v.id:'https://www.youtube.com/watch?v='+v.id
 $('play').hidden=!!r.done;$('result').hidden=!r.done
 if(r.done){
-$('result').innerHTML='<h2>'+(r.win?'You got it!':'Out of hearts!')+'</h2><a target="_blank" rel="noopener" href="'+source+'">▶ '+v.title+'</a><p>'+(mode==='daily'?'Next daily at midnight':'Endless mode')+' · '+(r.win?r.tries.length:'X')+'/3</p><div class="buttons"><button class="secondary" id="share">Share</button><button class="gold" id="next">'+(mode==='daily'?'Play endless':'Next video')+'</button></div>'
-$('next').onclick=()=>start('endless',mode==='endless')
-$('share').onclick=async()=>{let s='Clipdle · '+categories[category]+' · '+(mode==='daily'?'Daily #'+(r.day+1):'Endless')+' '+(r.win?r.tries.length:'X')+'/3 '+r.tries.map((t,j)=>r.win&&j===r.tries.length-1?'🟩':t?'🟥':'⬛').join('')+(r.hint?' 💡':'')+'\n'+location.href
+$('result').innerHTML='<h2>'+(r.win?'You got it!':'Out of hearts!')+'</h2><a target="_blank" rel="noopener" href="'+source+'">▶ '+v.title+'</a><p>'+(timed?'Timestamp · '+stamp(r.at):mode==='daily'?'Next daily at midnight':'Endless mode')+' · '+(r.win?r.tries.length:'X')+'/3</p><div class="buttons"><button class="secondary" id="share">Share</button><button class="gold" id="next">'+(mode==='daily'?'Play endless':'Next video')+'</button></div>'
+$('next').onclick=()=>timed?pickTime():start('endless',mode==='endless')
+$('share').onclick=async()=>{let s='Clipdle · '+categories[category]+' · '+(timed?'Timestamp '+stamp(r.at):mode==='daily'?'Daily #'+(r.day+1):'Endless')+' '+(r.win?r.tries.length:'X')+'/3 '+r.tries.map((t,j)=>r.win&&j===r.tries.length-1?'🟩':t?'🟥':'⬛').join('')+(r.hint?' 💡':'')+'\n'+location.href
 try{await navigator.clipboard.writeText(s);$('share').textContent='Copied!'}catch{modal('Share result','<p></p>');$('body').querySelector('p').textContent=s}}
 return}
 $('hearts').innerHTML=[0,1,2].map(j=>'<svg viewBox="0 0 13 12" aria-hidden="true"><path fill="'+(j<3-i?'#ff5875':'#55496f')+'" d="M1 1h1V0h3v1h1v1h1V1h1V0h3v1h1v1h1v4h-1v1h-1v1h-1v1H9v1H8v1H7v1H6v-1H5v-1H4V9H3V8H2V7H1V6H0V2h1z"/><path fill="#ffffff88" d="M2 2h3v1H3v2H2z"/></svg>').join('')
 $('count').textContent='Guess '+(i+1)+' of 3'
 $('clue').hidden=!r.hint;$('clue').textContent=v.hint
-$('hint').innerHTML=icon('bulb')+(r.hint?'Hide hint':'Hint')
-$('skip').lastChild.textContent=i===2?'Give up':reel?'Zoom out':'Skip frame'
+if(timed&&r.hint){
+ if(!r.choices){
+  const other=timePool(category).filter(id=>id!==r.id)
+  const options=[r.id]
+  while(options.length<4&&other.length)options.push(other.splice(Math.floor(Math.random()*other.length),1)[0])
+  r.choices=options.sort(()=>Math.random()-.5);save()
+ }
+ const choices=document.createElement('div')
+ choices.className='answerOptions'
+ for(const id of r.choices){
+  const b=document.createElement('button')
+  b.textContent=videos[id].title
+  b.disabled=waiting||r.tries.some(t=>norm(t)===norm(b.textContent))
+  b.onclick=()=>guess(videos[id].title)
+  choices.append(b)
+ }
+ $('clue').append(choices)
+}
+$('hint').innerHTML=icon('bulb')+(r.hint?'Hide hint':timed?'Choices':'Hint')
+$('skip').lastChild.textContent=i===2?'Give up':single?'Zoom out':'Skip frame'
 $('history').replaceChildren(...r.tries.map(t=>{let a=document.createElement('div');a.textContent=t?'✕   '+t:'Skipped frame';return a}))
 }
 $('hint').onclick=()=>{r.hint=!r.hint;save();render()}
 function guess(t){
-if(r.done)return
+if(r.done||waiting)return
 if(mode==='daily'&&r.day!==day()){start(mode);$('message').textContent='A new daily puzzle has started.';return}
 if(t&&r.tries.some(x=>norm(x)===norm(t))){$('message').textContent='Already guessed. Try another description.';return}
 r.win=!!t&&matches(t,r.id);r.tries.push(t);r.done=r.win||r.tries.length===3
@@ -205,6 +318,12 @@ save();render()
 }
 $('skip').onclick=()=>guess('')
 document.querySelector('form').onsubmit=e=>{e.preventDefault();let t=$('answer').value.trim();if(norm(t))guess(t)}
-function size(){$('answer').placeholder=category==='movies'||category==='tv'?(innerWidth<540?'Title or description…':'Just the title or a description…'):innerWidth<540?'Title or description…':'Type a title or describe the video…'}
-size();addEventListener('resize',size);start(params.get('mode')==='endless'?'endless':'daily')
+function size(){
+ const small=innerWidth<540
+ $('answer').placeholder=category==='twitch'?(small?'Streamer or clip…':'Streamer or clip description…'):category==='reels'?(small?'Creator or Reel…':'Name the creator or describe the Reel…'):small?'Title or description…':'Type a title or describe the video…'
+}
+addEventListener('resize',size)
+const initial=params.get('mode'), at=Number(params.get('at'))
+if(initial==='time'&&params.has('at')&&isFilm()&&Number.isInteger(at)&&at>=0&&timePool(category,at).length)playAt(at,true)
+else start(initial==='endless'||category!=='twitch'?'endless':'daily')
 setInterval(()=>{if(mode==='daily'&&day()!==r.day)start(mode)},15000)
